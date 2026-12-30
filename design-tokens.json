@@ -1,0 +1,8 @@
+{
+  "colors": { "navy": "#151D38", "blue": "#3568F5", "violet": "#7148F8", "background": "#F3F5FC", "card": "#FFFFFF", "muted": "#788197", "line": "#E9EDF7", "success": "#13A574", "warning": "#E8A008", "danger": "#EA555B" },
+  "darkColors": { "navy": "#F2F5FB", "blue": "#8AA9FF", "violet": "#B3A6FF", "background": "#101827", "card": "#192436", "muted": "#A8B2C2", "line": "#2A374A", "success": "#55D2A4", "warning": "#F4C267", "danger": "#FF858A" },
+  "spacing": { "xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 22, "xxl": 28 },
+  "radii": { "sm": 9, "md": 12, "lg": 16, "xl": 20, "pill": 999 },
+  "type": { "caption": 12, "body": 14, "label": 15, "title": 18, "heading": 29, "display": 34 },
+  "shadow": { "color": "#435B9E", "opacity": 0.08, "radius": 18, "elevation": 2 }
+}

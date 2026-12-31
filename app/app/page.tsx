@@ -91,7 +91,7 @@ export default function WebAppPage() {
         let workspaceId = (membership as any)?.[0]?.workspace_id as string | undefined;
 
         if (!workspaceId) {
-          const proposed = (profile?.display_name || user?.email?.split('@')[0] || 'My').slice(0, 120);
+          const proposed = `${profile?.display_name || user?.email?.split('@')[0] || 'My'}'s workspace`.slice(0, 120);
           const { data: newId, error: createError } = await db.rpc('create_workspace', { workspace_name: proposed });
           if (createError) throw createError;
           workspaceId = newId as string;

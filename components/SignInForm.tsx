@@ -66,11 +66,7 @@ export default function SignInForm() {
           autoComplete="current-password"
           onChange={(event) => setPassword(event.target.value)}
         />
-        <div className="flex items-center justify-between">
-          <label className="flex items-center gap-2 text-[13px] text-ink-soft">
-            <input type="checkbox" disabled className="h-4 w-4 rounded border-line" />
-            Keep me signed in
-          </label>
+        <div className="flex items-center justify-end">
           <a href="/forgot-password" className="text-[13px] font-semibold text-brand-700 hover:text-brand-800">
             Forgot password?
           </a>

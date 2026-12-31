@@ -146,7 +146,7 @@ export default function WebAppPage() {
         let id = row?.workspace_id;
         let name = row?.workspaces?.name || 'My workspace';
         if (!id) {
-          const proposed = `${displayName}'s workspace`.slice(0, 120);
+          const proposed = displayName.slice(0, 120);
           const { data, error: createError } = await supabase.rpc('create_workspace', { workspace_name: proposed });
           if (createError) throw createError;
           id = data as string;
@@ -275,6 +275,7 @@ export default function WebAppPage() {
   }
 
   async function deleteLead() {
+    if (!window.confirm('Delete this lead? This cannot be undone.')) return;
     if (!supabase || !workspaceId || !selectedId) return;
     setBusy(true);
     setError('');
@@ -379,8 +380,8 @@ export default function WebAppPage() {
       <main className="flex-1 content">
         <div className="mx-auto max-w-5xl">
           {createOpen && (
-            <div className="fixed inset-0 z-30 bg-[#121b38]/60 flex items-center justify-center p-4">
-              <div className="card w-full max-w-lg p-6 sm:p-7 relative">
+            <div className="fixed inset-0 z-30 bg-[#121b38]/60 flex items-start justify-center p-4 overflow-y-auto">
+              <div className="card w-full max-w-lg p-6 sm:p-7 relative my-8 max-h-[90vh] overflow-y-auto">
                 <button
                   onClick={() => setCreateOpen(false)}
                   className="absolute top-4 right-4 rounded-full p-1 text-ink-mute hover:text-ink"
@@ -599,13 +600,16 @@ export default function WebAppPage() {
                 <div className="card p-5 sm:p-6">
                   <div className="flex items-center justify-between gap-3 mb-4">
                     <h2 className="text-base font-bold tracking-tight">Leads</h2>
-                    <div className="relative">
+                    <div className="search w-full">
+                      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                        <circle cx="11" cy="11" r="7" />
+                        <path d="m20 20-3.5-3.5" strokeLinecap="round" />
+                      </svg>
                       <input
                         type="search"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         placeholder="Search leads…"
-                        className="search w-full"
                       />
                     </div>
                   </div>
@@ -720,23 +724,6 @@ export default function WebAppPage() {
         </div>
       </main>
 
-      {/* Bottom nav (mobile) */}
-      <nav className="bottom-nav fixed bottom-0 left-0 right-0 z-20 border-t border-line bg-white sm:hidden">
-        <div className="flex justify-around py-2">
-          {[
-            { label: 'Leads', icon: 'M3 7h14M3 7v10a2 2 0 002 2h14a2 2 0 002-2V7M3 7l6 6 6-6', active: true },
-            { label: 'Follow-ups', icon: 'M12 8v4l2.5 2.5M12 3a9 9 0 1 0 9 9', active: false },
-            { label: 'Account', icon: 'M8 11h9.5a4.5 4.5 0 1 1 0 9H10M13 16.5h6.5', active: false },
-          ].map((item) => (
-            <button key={item.label} className="flex flex-col items-center gap-0.5 py-1 text-xs text-ink-mute">
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d={item.icon} />
-              </svg>
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </nav>
     </div>
   );
 }

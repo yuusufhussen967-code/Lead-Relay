@@ -1,5 +1,14 @@
 node_modules/
 .next/
+out/
 .env*
 !.env.example
 *.tsbuildinfo
+next-env.d.ts
+
+# Weglot
+.weglot-sandbox/
+public/translations/
+app/weglot/metadata-*
+app/weglot/*.log
+!app/weglot/cache/

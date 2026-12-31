@@ -1,32 +1,45 @@
-import type { Metadata } from 'next';
-import type { CSSProperties } from 'react';
-import tokens from '../design-tokens.json';
-import './style.css';
+import type { Metadata } from "next";
+import { DM_Sans } from "next/font/google";
+import "./globals.css";
+import { RootChrome } from "@/components/RootChrome";
+import { WeglotScript } from "@/components/WeglotScript";
 
-export const metadata: Metadata = { title: 'LeadRelay - Lead workspace', description: 'Keep every home service opportunity moving.' };
+export const metadata: Metadata = {
+  title: {
+    default: "LeadRelay",
+    template: "%s · LeadRelay",
+  },
+  description:
+    "LeadRelay is a lead management and follow-up platform for home service businesses. Track enquiries, statuses and follow-ups on mobile and on the web.",
+  metadataBase: new URL("https://leadrelay.app"),
+  openGraph: {
+    title: "LeadRelay — Every lead. Every follow-up. In one place.",
+    description:
+      "A lead management and follow-up platform for home service businesses.",
+    type: "website",
+  },
+  icons: {
+    icon: "/icon.svg",
+  },
+};
 
-const theme = {
-  '--navy': tokens.colors.navy,
-  '--blue': tokens.colors.blue,
-  '--violet': tokens.colors.violet,
-  '--bg': tokens.colors.background,
-  '--card': tokens.colors.card,
-  '--muted': tokens.colors.muted,
-  '--line': tokens.colors.line,
-  '--green': tokens.colors.success,
-  '--warning': tokens.colors.warning,
-  '--danger': tokens.colors.danger,
-  '--space-sm': `${tokens.spacing.sm}px`,
-  '--space-md': `${tokens.spacing.md}px`,
-  '--space-lg': `${tokens.spacing.lg}px`,
-  '--space-xl': `${tokens.spacing.xl}px`,
-  '--radius-md': `${tokens.radii.md}px`,
-  '--radius-lg': `${tokens.radii.lg}px`,
-  '--radius-xl': `${tokens.radii.xl}px`,
-  '--radius-pill': `${tokens.radii.pill}px`,
-  '--shadow-card': `0 8px ${tokens.shadow.radius}px ${tokens.shadow.color}14`,
-} as CSSProperties & { [key: `--${string}`]: string };
+const dmSans = DM_Sans({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-sans",
+});
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body style={theme}>{children}</body></html>;
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <html lang="en" className={dmSans.variable}>
+      <body className="bg-white text-ink antialiased">
+        <RootChrome>{children}</RootChrome>
+        <WeglotScript />
+      </body>
+    </html>
+  );
 }

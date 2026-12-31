@@ -1,0 +1,225 @@
+'use client';
+
+import { useEffect, useState, FormEvent } from 'react';
+import type { Lead, Stage, Priority } from '@/lib/app-types';
+import { SERVICES, SOURCES, FOLLOW_METHODS } from '@/lib/app-types';
+
+type FormState = {
+  customer_name: string;
+  phone: string;
+  email: string;
+  company: string;
+  service: string;
+  source: string;
+  location: string;
+  estimated_value: string;
+  stage: Stage;
+  priority: Priority;
+  notes: string;
+  follow_date: string;
+  follow_method: string;
+  follow_note: string;
+};
+
+const empty: FormState = {
+  customer_name: '', phone: '', email: '', company: '', service: '',
+  source: 'Phone call', location: '', estimated_value: '', stage: 'New',
+  priority: 'Normal', notes: '', follow_date: '', follow_method: 'Call', follow_note: '',
+};
+
+export default function LeadFormModal({
+  open,
+  mode,
+  initial,
+  busy,
+  error,
+  onClose,
+  onSubmit,
+}: {
+  open: boolean;
+  mode: 'create' | 'edit';
+  initial?: Lead | null;
+  busy: boolean;
+  error: string;
+  onClose: () => void;
+  onSubmit: (values: FormState) => void;
+}) {
+  const [form, setForm] = useState<FormState>(empty);
+
+  useEffect(() => {
+    if (!open) return;
+    if (mode === 'edit' && initial) {
+      setForm({
+        customer_name: initial.customer_name,
+        phone: initial.phone,
+        email: initial.email,
+        company: initial.company,
+        service: initial.service,
+        source: initial.source || 'Phone call',
+        location: initial.location,
+        estimated_value: initial.estimated_value != null ? String(initial.estimated_value) : '',
+        stage: initial.stage,
+        priority: initial.priority,
+        notes: initial.notes,
+        follow_date: '',
+        follow_method: 'Call',
+        follow_note: '',
+      });
+    } else {
+      setForm(empty);
+    }
+  }, [open, mode, initial]);
+
+  if (!open) return null;
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    onSubmit(form);
+  }
+
+  return (
+    <div className="fixed inset-0 z-40 bg-[#121b38]/60 flex items-start justify-center p-4 overflow-y-auto">
+      <div className="card w-full max-w-2xl p-6 sm:p-7 relative my-8 max-h-[90vh] overflow-y-auto">
+        <button
+          onClick={onClose}
+          className="absolute top-4 right-4 rounded-full p-1.5 text-ink-mute hover:text-ink hover:bg-wash"
+          aria-label="Close"
+        >
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M6 6l12 12M6 18L18 6" strokeLinecap="round" />
+          </svg>
+        </button>
+        <h2 className="text-lg font-bold tracking-tight">{mode === 'create' ? 'Add a lead' : 'Edit lead'}</h2>
+        <p className="mt-1 text-sm text-ink-soft">
+          {mode === 'create' ? 'Add a new enquiry to your workspace.' : 'Update the details for this lead.'}
+        </p>
+
+        <form onSubmit={submit} className="mt-5 space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="field">
+              <span>Customer name</span>
+              <input
+                required
+                value={form.customer_name}
+                onChange={(e) => setForm({ ...form, customer_name: e.target.value })}
+                placeholder="Pat Morris"
+              />
+            </div>
+            <div className="field">
+              <span>Service</span>
+              <div className="flex flex-wrap gap-2">
+                {SERVICES.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setForm({ ...form, service: s })}
+                    className={`rounded-lg border px-3 py-1.5 text-sm font-semibold transition-colors ${
+                      form.service === s ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-line bg-white text-ink hover:border-brand-300'
+                    }`}
+                  >
+                    {s}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, service: '' })}
+                  className={`rounded-lg border px-3 py-1.5 text-sm font-semibold transition-colors ${
+                    !form.service ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-line bg-white text-ink hover:border-brand-300'
+                  }`}
+                >
+                  None
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="field">
+              <span>Phone</span>
+              <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="01234 567890" />
+            </div>
+            <div className="field">
+              <span>Email</span>
+              <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="pat@morris.co.uk" />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="field">
+              <span>Company</span>
+              <input value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} placeholder="Morris Plumbing" />
+            </div>
+            <div className="field">
+              <span>Source</span>
+              <select value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
+                {SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="field">
+              <span>Location</span>
+              <input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Leeds" />
+            </div>
+            <div className="field">
+              <span>Estimated value (USD)</span>
+              <input type="number" inputMode="decimal" value={form.estimated_value} onChange={(e) => setForm({ ...form, estimated_value: e.target.value })} placeholder="1200" />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="field">
+              <span>Stage</span>
+              <select value={form.stage} onChange={(e) => setForm({ ...form, stage: e.target.value as Stage })}>
+                {['New', 'Contacted', 'Qualified', 'Quote sent', 'Negotiation', 'Won', 'Lost'].map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <span>Priority</span>
+              <select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value as Priority })}>
+                {['Low', 'Normal', 'High', 'Urgent'].map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <div className="field">
+            <span>Notes</span>
+            <textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Any details from the enquiry." />
+          </div>
+
+          {mode === 'create' && (
+            <div className="border-t border-line pt-4">
+              <p className="text-sm font-semibold text-ink mb-2">Set a follow-up (optional)</p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="field">
+                  <span>Follow-up date</span>
+                  <input type="date" value={form.follow_date} onChange={(e) => setForm({ ...form, follow_date: e.target.value })} />
+                </div>
+                <div className="field">
+                  <span>Method</span>
+                  <select value={form.follow_method} onChange={(e) => setForm({ ...form, follow_method: e.target.value })}>
+                    {FOLLOW_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="field mt-2">
+                <span>Note</span>
+                <input value={form.follow_note} onChange={(e) => setForm({ ...form, follow_note: e.target.value })} placeholder="Confirm the quote" />
+              </div>
+            </div>
+          )}
+
+          {error && <p className="form-error" role="alert">{error}</p>}
+
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
+            <button type="submit" disabled={busy} className="btn-primary">
+              {busy ? 'Saving…' : mode === 'create' ? 'Save lead' : 'Save changes'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

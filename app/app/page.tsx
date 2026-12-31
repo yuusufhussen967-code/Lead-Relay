@@ -137,6 +137,7 @@ export default function WebAppPage() {
           .eq('workspace_id', workspaceId)
           .order('created_at', { ascending: false });
         if (leadError) throw leadError;
+        console.log('LOADED LEADS', (leadRows || []).length, leadRows);
         setLeads((leadRows || []) as Lead[]);
 
         // follow-ups

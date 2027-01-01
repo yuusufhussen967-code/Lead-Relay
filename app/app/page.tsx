@@ -34,6 +34,7 @@ export default function WebAppPage() {
   const [editLead, setEditLead] = useState<Lead | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<'All' | Stage>('All');
   const [followFilter, setFollowFilter] = useState<'All' | 'Today' | 'Overdue' | 'Done'>('All');
@@ -210,59 +211,79 @@ export default function WebAppPage() {
     return counts;
   }, [leads]);
 
+  function openCreate() {
+    setError('');
+    setNotice('');
+    setCreateOpen(true);
+  }
+
   async function createLead(values: any) {
     if (!supabase || !user || !workspace) return;
     const db = supabase;
     setBusy(true);
     setError('');
+    let lead: Lead | null = null;
     try {
       const payload = {
         workspace_id: workspace.id,
         created_by: user.id,
         customer_name: values.customer_name.trim(),
-        phone: values.phone.trim(),
-        email: values.email.trim(),
-        company: values.company.trim(),
-        service: values.service.trim(),
-        source: values.source,
-        location: values.location.trim(),
+        phone: (values.phone || '').trim(),
+        email: (values.email || '').trim(),
+        company: (values.company || '').trim(),
+        service: (values.service || '').trim(),
+        source: values.source || 'Phone call',
+        location: (values.location || '').trim(),
         estimated_value: values.estimated_value ? Number(values.estimated_value) : null,
         currency_code: 'USD',
-        notes: values.notes.trim(),
-        stage: values.stage,
-        priority: values.priority,
+        notes: (values.notes || '').trim(),
+        stage: values.stage || 'New',
+        priority: values.priority || 'Normal',
       };
       const { data, error: insertError } = await db.from('leads').insert(payload).select('*').single();
       if (insertError) throw insertError;
-      const lead = data as Lead;
-      setLeads((items) => [lead, ...items]);
-
-      // activity
-      await db.from('activities').insert({
-        workspace_id: workspace.id,
-        lead_id: lead.id,
-        actor_id: user.id,
-        kind: 'lead_created',
-        description: `Lead created: ${lead.customer_name}`,
-      });
-
-      if (values.follow_date) {
-        const { data: followData, error: followError } = await db.from('follow_ups').insert({
-          workspace_id: workspace.id,
-          lead_id: lead.id,
-          created_by: user.id,
-          due_at: new Date(`${values.follow_date}T09:00:00`).toISOString(),
-          method: values.follow_method,
-          note: values.follow_note,
-        }).select('*').single();
-        if (followError) throw followError;
-        setFollowUps((items) => [...items, followData as FollowUp]);
-      }
-      setCreateOpen(false);
+      lead = data as Lead;
     } catch (caught) {
       setError(ErrorMessage(caught));
-    } finally {
       setBusy(false);
+      return;
+    }
+
+    // Show the saved lead right away in the leads list and on the dashboard.
+    const created = lead;
+    setLeads((items) => [created, ...items]);
+    setCreateOpen(false);
+    setSearch('');
+    setStageFilter('All');
+    setSelectedId(null);
+    setView('leads');
+    setNotice(`${created.customer_name} saved to leads.`);
+    setBusy(false);
+
+    // Side records must not undo or duplicate the saved lead.
+    const { error: activityError } = await db.from('activities').insert({
+      workspace_id: workspace.id,
+      lead_id: created.id,
+      actor_id: user.id,
+      kind: 'lead_created',
+      description: `Lead created: ${created.customer_name}`,
+    });
+    if (activityError) setError(`Lead saved, but its activity log did not save: ${activityError.message}`);
+
+    if (values.follow_date) {
+      const { data: followData, error: followError } = await db.from('follow_ups').insert({
+        workspace_id: workspace.id,
+        lead_id: created.id,
+        created_by: user.id,
+        due_at: new Date(`${values.follow_date}T09:00:00`).toISOString(),
+        method: values.follow_method,
+        note: values.follow_note,
+      }).select('*').single();
+      if (followError) {
+        setError(`Lead saved, but its follow-up did not save: ${followError.message}`);
+      } else if (followData) {
+        setFollowUps((items) => [...items, followData as FollowUp]);
+      }
     }
   }
 
@@ -524,12 +545,19 @@ export default function WebAppPage() {
       </div>
 
       <main className="flex-1 min-w-0 pt-14 lg:pt-0">
-        <div className="content">
+        <div className="content pb-24 lg:pb-10">
           {/* Error banner */}
           {error && (
             <div className="mb-4 form-error" role="alert">
               {error}
               <button onClick={() => setError('')} className="ml-3 text-xs underline">Dismiss</button>
+            </div>
+          )}
+
+          {notice && (
+            <div className="mb-4 form-message flex items-center justify-between gap-3" role="status">
+              <span>{notice}</span>
+              <button onClick={() => setNotice('')} className="text-xs font-semibold underline">Dismiss</button>
             </div>
           )}
 
@@ -557,7 +585,7 @@ export default function WebAppPage() {
               stageCounts={stageCounts}
               recentLeads={leads.filter((l) => !l.archived).slice(0, 6)}
               openFollowUps={openFollowUps.slice(0, 5)}
-              onNewLead={() => setCreateOpen(true)}
+              onNewLead={openCreate}
               onSelectLead={(id: string) => { setSelectedId(id); setView('leads'); }}
               onGoLeads={() => setView('leads')}
               onGoFollowUps={() => setView('followups')}
@@ -572,7 +600,7 @@ export default function WebAppPage() {
               setSearch={setSearch}
               stageFilter={stageFilter}
               setStageFilter={setStageFilter}
-              onNewLead={() => setCreateOpen(true)}
+              onNewLead={openCreate}
               onSelectLead={setSelectedId}
             />
           )}
@@ -632,6 +660,15 @@ export default function WebAppPage() {
           )}
         </div>
       </main>
+
+      {/* Quick add button on phones */}
+      <button
+        onClick={openCreate}
+        className="lg:hidden fixed bottom-5 right-5 z-30 btn-primary !rounded-full shadow-lg !px-5 !py-3"
+        aria-label="New lead"
+      >
+        + New lead
+      </button>
 
       <LeadFormModal
         open={createOpen}

@@ -73,7 +73,7 @@ export type Member = {
   display_name: string;
 };
 
-export type View = 'dashboard' | 'pipeline' | 'leads' | 'followups' | 'reports' | 'settings';
+export type View = 'dashboard' | 'pipeline' | 'leads' | 'followups' | 'reports' | 'inbox' | 'settings';
 
 export const STAGES: Stage[] = [
   'New', 'Contacted', 'Qualified', 'Quote sent', 'Negotiation', 'Won', 'Lost',
@@ -93,6 +93,8 @@ export const SOURCES = [
 export const FOLLOW_METHODS = ['Call', 'Message', 'Email', 'Site visit', 'Other'];
 
 export const dateKey = (value: string | Date) => {
+  // Date-only strings (for example 2027-01-05) are already a local date key.
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   const d = typeof value === 'string' ? new Date(value) : value;
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');

@@ -15,6 +15,7 @@ import { Sidebar } from '@/components/app/Sidebar';
 import LeadFormModal from '@/components/app/LeadFormModal';
 import { PipelineView } from '@/components/app/PipelineView';
 import { ReportsView } from '@/components/app/ReportsView';
+import { InboxView } from '@/components/app/InboxView';
 
 function ErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
@@ -660,7 +661,8 @@ export default function WebAppPage() {
               ['pipeline', 'Pipeline'],
               ['leads', 'Leads'],
               ['followups', 'Follow-ups'],
-              ['reports', 'Reports'],
+              ['reports', 'Analytics'],
+              ['inbox', 'Inbox'],
               ['settings', 'Settings'],
             ] as [View, string][]).map(([v, label]) => (
               <button
@@ -763,7 +765,19 @@ export default function WebAppPage() {
               leads={leads}
               followUps={followUps}
               activities={activities}
+              members={members}
               onGoLeads={() => { setView('leads'); setSelectedId(null); }}
+            />
+          )}
+
+          {view === 'inbox' && (
+            <InboxView
+              session={session}
+              leads={leads}
+              followUps={followUps}
+              onSelectLead={(id: string) => { setSelectedId(id); setView('leads'); }}
+              onCreateLead={createLead}
+              onAddFollowUp={addFollowUp}
             />
           )}
 

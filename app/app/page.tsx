@@ -13,6 +13,8 @@ import { Avatar } from '@/components/app/Avatar';
 import { StageBadge, PriorityBadge } from '@/components/app/Badges';
 import { Sidebar } from '@/components/app/Sidebar';
 import LeadFormModal from '@/components/app/LeadFormModal';
+import { PipelineView } from '@/components/app/PipelineView';
+import { ReportsView } from '@/components/app/ReportsView';
 
 function ErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
@@ -37,6 +39,7 @@ export default function WebAppPage() {
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<'All' | Stage>('All');
+  const [sortBy, setSortBy] = useState<'newest' | 'name' | 'value' | 'updated'>('newest');
   const [followFilter, setFollowFilter] = useState<'Open' | 'Today' | 'Overdue' | 'Done'>('Open');
   const [noteText, setNoteText] = useState('');
   const [noteBusy, setNoteBusy] = useState(false);
@@ -180,14 +183,20 @@ export default function WebAppPage() {
   const selected = selectedId ? leads.find((l) => l.id === selectedId) ?? null : null;
 
   const shownLeads = useMemo(() => {
-    return leads.filter((l) => {
+    const list = leads.filter((l) => {
       if (l.archived) return false;
       if (stageFilter !== 'All' && l.stage !== stageFilter) return false;
       const q = search.trim().toLowerCase();
       if (!q) return true;
       return `${l.customer_name} ${l.phone} ${l.email} ${l.service} ${l.source} ${l.company} ${l.location}`.toLowerCase().includes(q);
     });
-  }, [leads, stageFilter, search]);
+    const sorted = [...list];
+    if (sortBy === 'name') sorted.sort((a, b) => a.customer_name.localeCompare(b.customer_name));
+    else if (sortBy === 'value') sorted.sort((a, b) => (Number(b.estimated_value) || 0) - (Number(a.estimated_value) || 0));
+    else if (sortBy === 'updated') sorted.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    else sorted.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return sorted;
+  }, [leads, stageFilter, search, sortBy]);
 
   const openFollowUps = useMemo(
     () => followUps.filter((f) => !f.completed_at).slice().sort((a, b) => a.due_at.localeCompare(b.due_at)),
@@ -240,6 +249,7 @@ export default function WebAppPage() {
         notes: (values.notes || '').trim(),
         stage: values.stage || 'New',
         priority: values.priority || 'Normal',
+        assigned_to: values.assigned_to || null,
       };
       const { data, error: insertError } = await db.from('leads').insert(payload).select('*').single();
       if (insertError) throw insertError;
@@ -306,6 +316,7 @@ export default function WebAppPage() {
         stage: values.stage,
         priority: values.priority,
         notes: values.notes.trim(),
+        assigned_to: values.assigned_to || null,
       };
       const { data, error: updateError } = await db
         .from('leads')
@@ -366,6 +377,86 @@ export default function WebAppPage() {
       .single();
     if (e) { setError(e.message); return; }
     setLeads((items) => items.map((l) => (l.id === lead.id ? (data as Lead) : l)));
+  }
+
+  async function changeStage(lead: Lead, stage: Stage) {
+    if (!supabase || !workspace || lead.stage === stage) return;
+    const db = supabase;
+    const previous = lead.stage;
+    const { data, error: e } = await db
+      .from('leads')
+      .update({ stage })
+      .eq('id', lead.id)
+      .eq('workspace_id', workspace.id)
+      .select('*')
+      .single();
+    if (e) { setError(e.message); return; }
+    setLeads((items) => items.map((l) => (l.id === lead.id ? (data as Lead) : l)));
+    if (user) {
+      const { data: act, error: ae } = await db.from('activities').insert({
+        workspace_id: workspace.id,
+        lead_id: lead.id,
+        actor_id: user.id,
+        kind: 'stage_changed',
+        description: `Stage changed from ${previous} to ${stage}`,
+      }).select('*').single();
+      if (!ae && act) setActivities((items) => [act as Activity, ...items]);
+    }
+    setNotice(`${lead.customer_name} moved to ${stage}.`);
+  }
+
+  async function logCallOutcome(lead: Lead, outcome: string, nextStage?: Stage) {
+    if (!supabase || !workspace || !user) return;
+    const db = supabase;
+    const { data, error: e } = await db.from('activities').insert({
+      workspace_id: workspace.id,
+      lead_id: lead.id,
+      actor_id: user.id,
+      kind: 'call',
+      description: `Call outcome: ${outcome}`,
+    }).select('*').single();
+    if (e) { setError(e.message); return; }
+    setActivities((items) => [data as Activity, ...items]);
+    const rank: Record<Stage, number> = { New: 0, Contacted: 1, Qualified: 2, 'Quote sent': 3, Negotiation: 4, Won: 5, Lost: 5 };
+    if (nextStage && rank[nextStage] > rank[lead.stage as Stage]) await changeStage(lead, nextStage);
+    setNotice(`Call logged for ${lead.customer_name}: ${outcome}.`);
+  }
+
+  async function snoozeFollowUp(item: FollowUp, date: string) {
+    if (!supabase || !workspace) return;
+    const db = supabase;
+    const stamp = new Date(`${date}T09:00:00`).toISOString();
+    const { data, error: e } = await db
+      .from('follow_ups')
+      .update({ due_at: stamp })
+      .eq('id', item.id)
+      .eq('workspace_id', workspace.id)
+      .select('*')
+      .single();
+    if (e) { setError(e.message); return; }
+    setFollowUps((items) => items.map((f) => (f.id === item.id ? (data as FollowUp) : f)));
+    setNotice(`Follow-up moved to ${new Date(stamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}.`);
+  }
+
+  function exportLeadsCsv() {
+    const rows = leads.filter((l) => !l.archived);
+    const header = ['Name', 'Phone', 'Email', 'Company', 'Service', 'Source', 'Location', 'Stage', 'Priority', 'Estimated value', 'Currency', 'Owner', 'Created', 'Notes'];
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const ownerName = (id: string | null) => members.find((m) => m.user_id === id)?.display_name || '';
+    const lines = rows.map((l) => [
+      l.customer_name, l.phone, l.email, l.company, l.service, l.source, l.location, l.stage, l.priority,
+      l.estimated_value ?? '', l.currency_code, ownerName(l.assigned_to), new Date(l.created_at).toISOString(), l.notes,
+    ].map(esc).join(','));
+    const blob = new Blob([[header.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `leadrelay-leads-${today()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setNotice(`Exported ${rows.length} leads to CSV.`);
   }
 
   async function addNote() {
@@ -564,13 +655,20 @@ export default function WebAppPage() {
 
           {/* Mobile tab bar */}
           <div className="lg:hidden flex gap-1 mb-4 overflow-x-auto pb-1">
-            {(['dashboard', 'leads', 'followups', 'settings'] as View[]).map((v) => (
+            {([
+              ['dashboard', 'Dashboard'],
+              ['pipeline', 'Pipeline'],
+              ['leads', 'Leads'],
+              ['followups', 'Follow-ups'],
+              ['reports', 'Reports'],
+              ['settings', 'Settings'],
+            ] as [View, string][]).map(([v, label]) => (
               <button
                 key={v}
                 onClick={() => { setView(v); setSelectedId(null); }}
                 className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${view === v ? 'bg-brand-600 text-white' : 'bg-white text-ink border border-line'}`}
               >
-                {v.charAt(0).toUpperCase() + v.slice(1)}
+                {label}
               </button>
             ))}
           </div>
@@ -597,6 +695,15 @@ export default function WebAppPage() {
             />
           )}
 
+          {view === 'pipeline' && (
+            <PipelineView
+              leads={leads}
+              onNewLead={openCreate}
+              onSelectLead={(id: string) => { setSelectedId(id); setView('leads'); }}
+              onChangeStage={changeStage}
+            />
+          )}
+
           {view === 'leads' && !selected && (
             <LeadsView
               leads={shownLeads}
@@ -605,8 +712,11 @@ export default function WebAppPage() {
               setSearch={setSearch}
               stageFilter={stageFilter}
               setStageFilter={setStageFilter}
+              sortBy={sortBy}
+              setSortBy={setSortBy}
               onNewLead={openCreate}
               onSelectLead={setSelectedId}
+              onExport={exportLeadsCsv}
             />
           )}
 
@@ -626,7 +736,11 @@ export default function WebAppPage() {
               onCompleteFollowUp={completeFollowUp}
               onReopenFollowUp={reopenFollowUp}
               onDeleteFollowUp={deleteFollowUp}
+              onSnoozeFollowUp={snoozeFollowUp}
               onAddFollowUp={(due: string, method: string, note: string) => addFollowUp(selected.id, due, method, note)}
+              members={members}
+              onStageChange={changeStage}
+              onLogCall={logCallOutcome}
             />
           )}
 
@@ -640,6 +754,16 @@ export default function WebAppPage() {
               onComplete={completeFollowUp}
               onReopen={reopenFollowUp}
               onDelete={deleteFollowUp}
+              onSnooze={snoozeFollowUp}
+            />
+          )}
+
+          {view === 'reports' && (
+            <ReportsView
+              leads={leads}
+              followUps={followUps}
+              activities={activities}
+              onGoLeads={() => { setView('leads'); setSelectedId(null); }}
             />
           )}
 
@@ -679,6 +803,8 @@ export default function WebAppPage() {
         mode="create"
         busy={busy}
         error={error}
+        members={members}
+        existingLeads={leads}
         onClose={() => setCreateOpen(false)}
         onSubmit={createLead}
       />
@@ -688,6 +814,8 @@ export default function WebAppPage() {
         initial={editLead}
         busy={busy}
         error={error}
+        members={members}
+        existingLeads={leads}
         onClose={() => setEditLead(null)}
         onSubmit={updateLead}
       />
@@ -850,15 +978,18 @@ function DashboardView({ workspaceName, activeCount, dueToday, overdue, pipeline
   );
 }
 
-function LeadsView({ leads, total, search, setSearch, stageFilter, setStageFilter, onNewLead, onSelectLead }: any) {
+function LeadsView({ leads, total, search, setSearch, stageFilter, setStageFilter, sortBy, setSortBy, onNewLead, onSelectLead, onExport }: any) {
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Leads</h1>
           <p className="text-sm text-ink-soft">{total} active leads</p>
         </div>
-        <button onClick={onNewLead} className="btn-primary">+ New lead</button>
+        <div className="flex items-center gap-2">
+          <button onClick={onExport} className="btn-secondary" title="Download all active leads as a CSV file">Export CSV</button>
+          <button onClick={onNewLead} className="btn-primary">+ New lead</button>
+        </div>
       </div>
 
       <div className="card p-4 sm:p-5">
@@ -869,17 +1000,28 @@ function LeadsView({ leads, total, search, setSearch, stageFilter, setStageFilte
             </svg>
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, phone, email, service…" />
           </div>
-          <div className="filters">
-            {(['All', ...STAGES] as string[]).map((s) => (
-              <button
-                key={s}
-                onClick={() => setStageFilter(s)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${stageFilter === s ? 'bg-brand-600 text-white' : 'bg-white text-ink border border-line hover:border-brand-300'}`}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            aria-label="Sort leads"
+            className="rounded-lg border border-line bg-white px-3 py-2 text-sm font-semibold text-ink focus:outline-none focus:border-brand-400"
+          >
+            <option value="newest">Newest first</option>
+            <option value="updated">Last updated</option>
+            <option value="name">Name A–Z</option>
+            <option value="value">Highest value</option>
+          </select>
+        </div>
+        <div className="filters mt-3">
+          {(['All', ...STAGES] as string[]).map((s) => (
+            <button
+              key={s}
+              onClick={() => setStageFilter(s)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${stageFilter === s ? 'bg-brand-600 text-white' : 'bg-white text-ink border border-line hover:border-brand-300'}`}
+            >
+              {s}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -922,7 +1064,7 @@ function LeadsView({ leads, total, search, setSearch, stageFilter, setStageFilte
   );
 }
 
-function LeadDetailView({ lead, activities, followUps, noteText, setNoteText, noteBusy, onAddNote, onEdit, onDelete, onArchive, onBack, onCompleteFollowUp, onReopenFollowUp, onDeleteFollowUp, onAddFollowUp }: any) {
+function LeadDetailView({ lead, activities, followUps, noteText, setNoteText, noteBusy, onAddNote, onEdit, onDelete, onArchive, onBack, onCompleteFollowUp, onReopenFollowUp, onDeleteFollowUp, onSnoozeFollowUp, onAddFollowUp, members, onStageChange, onLogCall }: any) {
   const [followDate, setFollowDate] = useState('');
   const [followMethod, setFollowMethod] = useState('Call');
   const [followNote, setFollowNote] = useState('');
@@ -943,6 +1085,14 @@ function LeadDetailView({ lead, activities, followUps, noteText, setNoteText, no
           <StageBadge stage={lead.stage} />
         </div>
 
+        {(lead.phone || lead.email) && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {lead.phone && <a href={`tel:${lead.phone}`} className="btn-secondary">Call</a>}
+            {lead.phone && <a href={`sms:${lead.phone}`} className="btn-secondary">Text</a>}
+            {lead.email && <a href={`mailto:${lead.email}`} className="btn-secondary">Email</a>}
+          </div>
+        )}
+
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {[
             ['Phone', lead.phone || '—'],
@@ -952,6 +1102,7 @@ function LeadDetailView({ lead, activities, followUps, noteText, setNoteText, no
             ['Location', lead.location || '—'],
             ['Estimated value', money(lead.estimated_value, lead.currency_code)],
             ['Priority', lead.priority],
+            ['Owner', members?.find((m: Member) => m.user_id === lead.assigned_to)?.display_name || 'Unassigned'],
             ['Created', new Date(lead.created_at).toLocaleDateString()],
           ].map(([label, value]) => (
             <div key={label} className="field">
@@ -969,6 +1120,42 @@ function LeadDetailView({ lead, activities, followUps, noteText, setNoteText, no
           <button onClick={onEdit} className="btn-primary">Edit lead</button>
           <button onClick={onArchive} className="btn-secondary">{lead.archived ? 'Unarchive' : 'Archive'}</button>
           <button onClick={onDelete} className="btn-secondary !text-red-600 hover:!border-red-200">Delete lead</button>
+        </div>
+
+        <div className="mt-4 rounded-lg border border-line bg-wash p-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-mute mb-2">Move stage</p>
+          <div className="flex flex-wrap gap-2">
+            {STAGES.map((s) => (
+              <button
+                key={s}
+                onClick={() => onStageChange(lead, s)}
+                disabled={lead.stage === s}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  lead.stage === s
+                    ? 'border-brand-600 bg-brand-600 text-white'
+                    : 'border-line bg-white text-ink hover:border-brand-300'
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-mute mt-3 mb-2">Log a call</p>
+          <div className="flex flex-wrap gap-2">
+            {[
+              { label: 'No answer', stage: 'Contacted' as Stage },
+              { label: 'Spoke', stage: 'Contacted' as Stage },
+              { label: 'Quote sent', stage: 'Quote sent' as Stage },
+            ].map((o) => (
+              <button
+                key={o.label}
+                onClick={() => onLogCall(lead, o.label, o.stage)}
+                className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:border-brand-300"
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -991,13 +1178,17 @@ function LeadDetailView({ lead, activities, followUps, noteText, setNoteText, no
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className={`text-sm font-semibold truncate ${f.completed_at ? 'line-through text-ink-mute' : 'text-ink'}`}>{f.note || `${f.method} follow-up`}</p>
-                      <p className="text-xs text-ink-mute">{f.method} · {new Date(f.due_at).toLocaleDateString()}</p>
+                      <p className={`text-xs ${overdue ? 'text-red-600 font-semibold' : 'text-ink-mute'}`}>{f.method} · {dueLabel(f.due_at)}</p>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2 justify-end">
                       {f.completed_at ? (
                         <button onClick={() => onReopenFollowUp(f)} className="text-xs font-semibold text-ink-mute hover:text-brand-700">Reopen</button>
                       ) : (
-                        <button onClick={() => onCompleteFollowUp(f)} className="text-xs font-semibold text-emerald-700 hover:text-emerald-800">Done</button>
+                        <>
+                          <button onClick={() => onSnoozeFollowUp(f, addDays(1))} className="text-xs font-semibold text-brand-700 hover:text-brand-800">+1 day</button>
+                          <button onClick={() => onSnoozeFollowUp(f, addDays(7))} className="text-xs font-semibold text-brand-700 hover:text-brand-800">+7 days</button>
+                          <button onClick={() => onCompleteFollowUp(f)} className="text-xs font-semibold text-emerald-700 hover:text-emerald-800">Done</button>
+                        </>
                       )}
                       <button onClick={() => onDeleteFollowUp(f)} className="text-xs font-semibold text-red-600 hover:text-red-700">Delete</button>
                     </div>
@@ -1095,7 +1286,7 @@ function LeadDetailView({ lead, activities, followUps, noteText, setNoteText, no
   );
 }
 
-function FollowUpsView({ leads, filter, setFilter, openFollowUps, doneFollowUps, onComplete, onReopen, onDelete }: any) {
+function FollowUpsView({ leads, filter, setFilter, openFollowUps, doneFollowUps, onComplete, onReopen, onDelete, onSnooze }: any) {
   const leadFor = (id: string) => leads.find((l: Lead) => l.id === id);
   const todayKey = today();
   const overdueOpen = openFollowUps.filter((f: FollowUp) => dateKey(f.due_at) < todayKey);
@@ -1199,11 +1390,15 @@ function FollowUpsView({ leads, filter, setFilter, openFollowUps, doneFollowUps,
                       <p className={`text-xs font-semibold ${overdue ? 'text-red-700' : isToday ? 'text-brand-700' : 'text-ink-mute'}`}>
                         {f.completed_at ? `Done · ${new Date(f.completed_at).toLocaleDateString()}` : dueLabel(f.due_at)}
                       </p>
-                      <div className="flex gap-2 mt-1 justify-end">
+                      <div className="flex flex-wrap gap-2 mt-1 justify-end">
                         {f.completed_at ? (
                           <button onClick={() => onReopen(f)} className="text-xs font-semibold text-ink-mute hover:text-brand-700">Reopen</button>
                         ) : (
-                          <button onClick={() => onComplete(f)} className="text-xs font-semibold text-emerald-700 hover:text-emerald-800">Done</button>
+                          <>
+                            <button onClick={() => onSnooze(f, addDays(1))} className="text-xs font-semibold text-brand-700 hover:text-brand-800">+1 day</button>
+                            <button onClick={() => onSnooze(f, addDays(7))} className="text-xs font-semibold text-brand-700 hover:text-brand-800">+7 days</button>
+                            <button onClick={() => onComplete(f)} className="text-xs font-semibold text-emerald-700 hover:text-emerald-800">Done</button>
+                          </>
                         )}
                         <button onClick={() => onDelete(f)} className="text-xs font-semibold text-red-600 hover:text-red-700">Delete</button>
                       </div>

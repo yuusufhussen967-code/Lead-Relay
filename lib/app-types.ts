@@ -73,7 +73,7 @@ export type Member = {
   display_name: string;
 };
 
-export type View = 'dashboard' | 'leads' | 'followups' | 'settings';
+export type View = 'dashboard' | 'pipeline' | 'leads' | 'followups' | 'reports' | 'settings';
 
 export const STAGES: Stage[] = [
   'New', 'Contacted', 'Qualified', 'Quote sent', 'Negotiation', 'Won', 'Lost',

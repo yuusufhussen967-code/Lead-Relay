@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, FormEvent } from 'react';
-import type { Lead, Stage, Priority } from '@/lib/app-types';
+import type { Lead, Stage, Priority, Member } from '@/lib/app-types';
 import { SERVICES, SOURCES, addDays, today } from '@/lib/app-types';
 
 type FormState = {
@@ -19,12 +19,14 @@ type FormState = {
   follow_date: string;
   follow_method: string;
   follow_note: string;
+  assigned_to: string;
 };
 
 const empty: FormState = {
   customer_name: '', phone: '', email: '', company: '', service: '',
   source: 'Phone call', location: '', estimated_value: '', stage: 'New',
   priority: 'Normal', notes: '', follow_date: '', follow_method: 'Call', follow_note: '',
+  assigned_to: '',
 };
 
 export default function LeadFormModal({
@@ -33,6 +35,8 @@ export default function LeadFormModal({
   initial,
   busy,
   error,
+  members = [],
+  existingLeads = [],
   onClose,
   onSubmit,
 }: {
@@ -41,6 +45,8 @@ export default function LeadFormModal({
   initial?: Lead | null;
   busy: boolean;
   error: string;
+  members?: Member[];
+  existingLeads?: Lead[];
   onClose: () => void;
   onSubmit: (values: FormState) => void;
 }) {
@@ -66,6 +72,7 @@ export default function LeadFormModal({
         follow_date: '',
         follow_method: 'Call',
         follow_note: '',
+        assigned_to: initial.assigned_to || '',
       });
     } else {
       setForm(empty);
@@ -76,6 +83,15 @@ export default function LeadFormModal({
 
   const isCreate = mode === 'create';
   const showAll = !isCreate || showDetails;
+  const phoneDigits = form.phone.replace(/\D/g, '');
+  const emailKey = form.email.trim().toLowerCase();
+  const duplicates = isCreate
+    ? existingLeads.filter((l) => {
+        if (phoneDigits.length >= 6 && l.phone.replace(/\D/g, '') === phoneDigits) return true;
+        if (emailKey.length >= 5 && l.email.trim().toLowerCase() === emailKey) return true;
+        return false;
+      })
+    : [];
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -126,6 +142,18 @@ export default function LeadFormModal({
               />
             </div>
           </div>
+
+          {isCreate && duplicates.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" role="status">
+              <p className="font-semibold">Possible duplicate. This phone or email is already on {duplicates.length === 1 ? 'a lead' : `${duplicates.length} leads`}:</p>
+              <ul className="mt-1 space-y-0.5">
+                {duplicates.slice(0, 3).map((d) => (
+                  <li key={d.id}>{d.customer_name} · {d.stage}{d.archived ? ' · archived' : ''}</li>
+                ))}
+              </ul>
+              <p className="mt-1">Check the old lead before you save.</p>
+            </div>
+          )}
 
           <div className="field">
             <span>Service</span>
@@ -254,6 +282,13 @@ export default function LeadFormModal({
                   <span>Priority</span>
                   <select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value as Priority })}>
                     {['Low', 'Normal', 'High', 'Urgent'].map((p) => <option key={p} value={p}>{p}</option>)}
+                  </select>
+                </div>
+                <div className="field">
+                  <span>Owner</span>
+                  <select value={form.assigned_to} onChange={(e) => setForm({ ...form, assigned_to: e.target.value })}>
+                    <option value="">Unassigned</option>
+                    {members.map((m) => <option key={m.user_id} value={m.user_id}>{m.display_name}</option>)}
                   </select>
                 </div>
               </div>

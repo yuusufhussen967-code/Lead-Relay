@@ -2,7 +2,7 @@
 
 import { useEffect, useState, FormEvent } from 'react';
 import type { Lead, Stage, Priority } from '@/lib/app-types';
-import { SERVICES, SOURCES, FOLLOW_METHODS } from '@/lib/app-types';
+import { SERVICES, SOURCES, addDays, today } from '@/lib/app-types';
 
 type FormState = {
   customer_name: string;
@@ -146,6 +146,57 @@ export default function LeadFormModal({
           </div>
 
           {isCreate && (
+            <div className="field">
+              <span>Follow-up reminder</span>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { label: 'Tomorrow', days: 1 },
+                  { label: 'In 3 days', days: 3 },
+                  { label: 'Next week', days: 7 },
+                ].map((p) => {
+                  const date = addDays(p.days);
+                  return (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => setForm({ ...form, follow_date: form.follow_date === date ? '' : date })}
+                      className={`rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${
+                        form.follow_date === date ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-line bg-white text-ink hover:border-brand-300'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, follow_date: '' })}
+                  className={`rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${
+                    !form.follow_date ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-line bg-white text-ink hover:border-brand-300'
+                  }`}
+                >
+                  No reminder
+                </button>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <input
+                  type="date"
+                  min={today()}
+                  value={form.follow_date}
+                  onChange={(e) => setForm({ ...form, follow_date: e.target.value })}
+                  className="w-full sm:w-auto"
+                  aria-label="Follow-up date"
+                />
+                <span className="text-xs text-ink-mute">
+                  {form.follow_date
+                    ? `Reminder: ${new Date(`${form.follow_date}T09:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} at 9:00`
+                    : 'Tap a shortcut or pick a date.'}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {isCreate && (
             <button
               type="button"
               onClick={() => setShowDetails((v) => !v)}
@@ -212,27 +263,6 @@ export default function LeadFormModal({
                 <textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Any details from the enquiry." />
               </div>
 
-              {isCreate && (
-                <div className="border-t border-line pt-4">
-                  <p className="text-sm font-semibold text-ink mb-2">Set a follow-up (optional)</p>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="field">
-                      <span>Follow-up date</span>
-                      <input type="date" value={form.follow_date} onChange={(e) => setForm({ ...form, follow_date: e.target.value })} />
-                    </div>
-                    <div className="field">
-                      <span>Method</span>
-                      <select value={form.follow_method} onChange={(e) => setForm({ ...form, follow_method: e.target.value })}>
-                        {FOLLOW_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
-                      </select>
-                    </div>
-                  </div>
-                  <div className="field mt-2">
-                    <span>Note</span>
-                    <input value={form.follow_note} onChange={(e) => setForm({ ...form, follow_note: e.target.value })} placeholder="Confirm the quote" />
-                  </div>
-                </div>
-              )}
             </div>
           )}
 

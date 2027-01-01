@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/auth';
 import type { Session } from '@supabase/supabase-js';
 import {
   Lead, FollowUp, Activity, Workspace, Member, View, Stage, Priority,
-  STAGES, today, money, initialsOf, AVATAR_COLORS,
+  STAGES, today, dateKey, addDays, dueLabel, money, initialsOf, AVATAR_COLORS,
 } from '@/lib/app-types';
 import { Avatar } from '@/components/app/Avatar';
 import { StageBadge, PriorityBadge } from '@/components/app/Badges';
@@ -37,7 +37,7 @@ export default function WebAppPage() {
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<'All' | Stage>('All');
-  const [followFilter, setFollowFilter] = useState<'All' | 'Today' | 'Overdue' | 'Done'>('All');
+  const [followFilter, setFollowFilter] = useState<'Open' | 'Today' | 'Overdue' | 'Done'>('Open');
   const [noteText, setNoteText] = useState('');
   const [noteBusy, setNoteBusy] = useState(false);
 
@@ -189,18 +189,19 @@ export default function WebAppPage() {
     });
   }, [leads, stageFilter, search]);
 
-  const openFollowUps = useMemo(() => {
-    const base = followUps.filter((f) => !f.completed_at);
-    if (followFilter === 'Today') return base.filter((f) => f.due_at.slice(0, 10) === today());
-    if (followFilter === 'Overdue') return base.filter((f) => f.due_at.slice(0, 10) < today());
-    return base;
-  }, [followUps, followFilter]);
-
+  const openFollowUps = useMemo(
+    () => followUps.filter((f) => !f.completed_at).slice().sort((a, b) => a.due_at.localeCompare(b.due_at)),
+    [followUps]
+  );
   const doneFollowUps = useMemo(() => followUps.filter((f) => f.completed_at), [followUps]);
+  const todayKey = today();
+  const overdueFollowUps = useMemo(() => openFollowUps.filter((f) => dateKey(f.due_at) < todayKey), [openFollowUps, todayKey]);
+  const todayFollowUps = useMemo(() => openFollowUps.filter((f) => dateKey(f.due_at) === todayKey), [openFollowUps, todayKey]);
+  const upcomingFollowUps = useMemo(() => openFollowUps.filter((f) => dateKey(f.due_at) > todayKey), [openFollowUps, todayKey]);
 
   const activeCount = leads.filter((l) => !['Won', 'Lost'].includes(l.stage) && !l.archived).length;
-  const dueToday = followUps.filter((f) => !f.completed_at && f.due_at.slice(0, 10) === today()).length;
-  const overdue = followUps.filter((f) => !f.completed_at && f.due_at.slice(0, 10) < today()).length;
+  const dueToday = todayFollowUps.length;
+  const overdue = overdueFollowUps.length;
   const pipelineValue = leads.filter((l) => !['Won', 'Lost'].includes(l.stage) && !l.archived).reduce((s, l) => s + (Number(l.estimated_value) || 0), 0);
   const wonValue = leads.filter((l) => l.stage === 'Won').reduce((s, l) => s + (Number(l.estimated_value) || 0), 0);
 
@@ -584,9 +585,13 @@ export default function WebAppPage() {
               wonValue={wonValue}
               stageCounts={stageCounts}
               recentLeads={leads.filter((l) => !l.archived).slice(0, 6)}
-              openFollowUps={openFollowUps.slice(0, 5)}
+              leads={leads}
+              overdueFollowUps={overdueFollowUps}
+              todayFollowUps={todayFollowUps}
+              upcomingFollowUps={upcomingFollowUps.slice(0, 5)}
               onNewLead={openCreate}
               onSelectLead={(id: string) => { setSelectedId(id); setView('leads'); }}
+              onCompleteFollowUp={completeFollowUp}
               onGoLeads={() => setView('leads')}
               onGoFollowUps={() => setView('followups')}
             />
@@ -627,7 +632,6 @@ export default function WebAppPage() {
 
           {view === 'followups' && (
             <FollowUpsView
-              followUps={followUps}
               leads={leads}
               filter={followFilter}
               setFilter={setFollowFilter}
@@ -693,7 +697,9 @@ export default function WebAppPage() {
 
 // ---------- Sub-views ----------
 
-function DashboardView({ workspaceName, activeCount, dueToday, overdue, pipelineValue, wonValue, stageCounts, recentLeads, openFollowUps, onNewLead, onSelectLead, onGoLeads, onGoFollowUps }: any) {
+function DashboardView({ workspaceName, activeCount, dueToday, overdue, pipelineValue, wonValue, stageCounts, recentLeads, leads, overdueFollowUps, todayFollowUps, upcomingFollowUps, onNewLead, onSelectLead, onCompleteFollowUp, onGoLeads, onGoFollowUps }: any) {
+  const leadFor = (id: string) => leads.find((l: Lead) => l.id === id);
+  const totalOpen = overdueFollowUps.length + todayFollowUps.length + upcomingFollowUps.length;
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4">
@@ -703,6 +709,28 @@ function DashboardView({ workspaceName, activeCount, dueToday, overdue, pipeline
         </div>
         <button onClick={onNewLead} className="btn-primary">+ New lead</button>
       </div>
+
+      {(overdue > 0 || dueToday > 0) && (
+        <button
+          onClick={onGoFollowUps}
+          className={`w-full text-left rounded-xl border p-4 flex items-center gap-3 transition-colors ${
+            overdue > 0 ? 'border-red-200 bg-red-50 hover:bg-red-100/70' : 'border-brand-200 bg-brand-50 hover:bg-brand-100/60'
+          }`}
+        >
+          <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${overdue > 0 ? 'bg-red-100 text-red-600' : 'bg-brand-100 text-brand-700'}`}>
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 0 0-4-5.7V5a2 2 0 1 0-4 0v.3A6 6 0 0 0 6 11v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0v1a3 3 0 0 1-6 0v-1m6 0H9" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className={`block text-sm sm:text-base font-bold ${overdue > 0 ? 'text-red-700' : 'text-brand-800'}`}>
+              {[overdue > 0 ? `${overdue} overdue` : '', dueToday > 0 ? `${dueToday} due today` : ''].filter(Boolean).join(' · ')}
+            </span>
+            <span className="block text-xs sm:text-sm text-ink-soft">Follow up now so no lead goes cold.</span>
+          </span>
+          <span className={`text-xs sm:text-sm font-semibold shrink-0 ${overdue > 0 ? 'text-red-700' : 'text-brand-700'}`}>Open reminders →</span>
+        </button>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {[
@@ -739,35 +767,56 @@ function DashboardView({ workspaceName, activeCount, dueToday, overdue, pipeline
 
         <div className="card p-5 sm:p-6">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base font-bold tracking-tight">Due soon</h2>
+            <h2 className="text-base font-bold tracking-tight">Reminders</h2>
             <button onClick={onGoFollowUps} className="text-xs font-semibold text-brand-700 hover:text-brand-800">View all →</button>
           </div>
-          <div className="space-y-2">
-            {openFollowUps.length === 0 ? (
-              <p className="text-sm text-ink-mute py-4 text-center">Nothing scheduled.</p>
-            ) : (
-              openFollowUps.map((f: FollowUp) => {
-                const lead = recentLeads.find((l: Lead) => l.id === f.lead_id);
-                const overdue = f.due_at.slice(0, 10) < today();
-                return (
-                  <div key={f.id} className="flex items-center gap-3 rounded-lg border border-line bg-white p-3">
-                    <div className={`w-9 h-9 rounded-full flex items-center justify-center ${overdue ? 'bg-red-50 text-red-600' : 'bg-brand-50 text-brand-700'}`}>
-                      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="M12 8v4l2.5 2.5M12 3a9 9 0 1 0 9 9" strokeLinecap="round" />
-                      </svg>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-ink truncate">{lead ? lead.customer_name : 'Unknown lead'}</p>
-                      <p className="text-xs text-ink-mute truncate">{f.note || `${f.method} follow-up`}</p>
-                    </div>
-                    <p className={`text-xs font-semibold ${overdue ? 'text-red-600' : 'text-ink'}`}>
-                      {f.due_at.slice(0, 10) === today() ? 'Today' : new Date(f.due_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                    </p>
+          {totalOpen === 0 ? (
+            <p className="text-sm text-ink-mute py-6 text-center">No open reminders. Set one from a new lead.</p>
+          ) : (
+            <div className="space-y-4">
+              {[
+                { key: 'overdue', label: 'Overdue', items: overdueFollowUps, tone: 'red' },
+                { key: 'today', label: 'Today', items: todayFollowUps, tone: 'brand' },
+                { key: 'upcoming', label: 'Upcoming', items: upcomingFollowUps, tone: 'plain' },
+              ].map((group) => group.items.length === 0 ? null : (
+                <div key={group.key}>
+                  <p className={`text-xs font-bold uppercase tracking-wide mb-2 ${
+                    group.tone === 'red' ? 'text-red-700' : group.tone === 'brand' ? 'text-brand-700' : 'text-ink-mute'
+                  }`}>
+                    {group.label} ({group.items.length})
+                  </p>
+                  <div className="space-y-2">
+                    {group.items.map((f: FollowUp) => {
+                      const lead = leadFor(f.lead_id);
+                      return (
+                        <div
+                          key={f.id}
+                          className={`flex items-center gap-2 rounded-lg border p-2.5 ${
+                            group.tone === 'red' ? 'border-red-200 bg-red-50/70' : group.tone === 'brand' ? 'border-brand-200 bg-brand-50/60' : 'border-line bg-white'
+                          }`}
+                        >
+                          <button onClick={() => onSelectLead(f.lead_id)} className="flex-1 min-w-0 text-left">
+                            <p className="text-sm font-semibold text-ink truncate">{lead ? lead.customer_name : 'Unknown lead'}</p>
+                            <p className="text-xs text-ink-mute truncate">{f.note || `${f.method} follow-up`}</p>
+                          </button>
+                          <p className={`text-xs font-semibold shrink-0 ${group.tone === 'red' ? 'text-red-700' : group.tone === 'brand' ? 'text-brand-700' : 'text-ink-mute'}`}>
+                            {dueLabel(f.due_at)}
+                          </p>
+                          <button
+                            onClick={() => onCompleteFollowUp(f)}
+                            className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 shrink-0 px-1.5 py-1"
+                            aria-label={`Mark follow-up for ${lead ? lead.customer_name : 'lead'} as done`}
+                          >
+                            Done
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })
-            )}
-          </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -932,9 +981,9 @@ function LeadDetailView({ lead, activities, followUps, noteText, setNoteText, no
               <p className="text-sm text-ink-mute py-4 text-center">No follow-ups yet.</p>
             ) : (
               followUps.map((f: FollowUp) => {
-                const overdue = !f.completed_at && f.due_at.slice(0, 10) < today();
+                const overdue = !f.completed_at && dateKey(f.due_at) < today();
                 return (
-                  <div key={f.id} className={`flex items-center gap-3 rounded-lg border p-3 ${f.completed_at ? 'border-line bg-wash opacity-60' : 'border-line bg-white'}`}>
+                  <div key={f.id} className={`flex items-center gap-3 rounded-lg border p-3 ${f.completed_at ? 'border-line bg-wash opacity-60' : overdue ? 'border-red-200 bg-red-50/60' : 'border-line bg-white'}`}>
                     <div className={`w-9 h-9 rounded-full flex items-center justify-center ${f.completed_at ? 'bg-emerald-50 text-emerald-700' : overdue ? 'bg-red-50 text-red-600' : 'bg-brand-50 text-brand-700'}`}>
                       <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
                         <path d="M12 8v4l2.5 2.5M12 3a9 9 0 1 0 9 9" strokeLinecap="round" />
@@ -963,7 +1012,28 @@ function LeadDetailView({ lead, activities, followUps, noteText, setNoteText, no
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="field">
                 <span>Date</span>
-                <input type="date" value={followDate} onChange={(e) => setFollowDate(e.target.value)} />
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {[
+                    { label: 'Tomorrow', days: 1 },
+                    { label: 'In 3 days', days: 3 },
+                    { label: 'Next week', days: 7 },
+                  ].map((p) => {
+                    const d = addDays(p.days);
+                    return (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => setFollowDate(d)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                          followDate === d ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-line bg-white text-ink hover:border-brand-300'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input type="date" min={today()} value={followDate} onChange={(e) => setFollowDate(e.target.value)} />
               </div>
               <div className="field">
                 <span>Method</span>
@@ -1025,70 +1095,126 @@ function LeadDetailView({ lead, activities, followUps, noteText, setNoteText, no
   );
 }
 
-function FollowUpsView({ followUps, leads, filter, setFilter, openFollowUps, doneFollowUps, onComplete, onReopen, onDelete }: any) {
+function FollowUpsView({ leads, filter, setFilter, openFollowUps, doneFollowUps, onComplete, onReopen, onDelete }: any) {
   const leadFor = (id: string) => leads.find((l: Lead) => l.id === id);
-  const shown = filter === 'Done' ? doneFollowUps : openFollowUps;
+  const todayKey = today();
+  const overdueOpen = openFollowUps.filter((f: FollowUp) => dateKey(f.due_at) < todayKey);
+  const todayOpen = openFollowUps.filter((f: FollowUp) => dateKey(f.due_at) === todayKey);
+  const upcomingOpen = openFollowUps.filter((f: FollowUp) => dateKey(f.due_at) > todayKey);
+  const tabs = [
+    { key: 'Open', label: 'Open', count: openFollowUps.length },
+    { key: 'Today', label: 'Today', count: todayOpen.length },
+    { key: 'Overdue', label: 'Overdue', count: overdueOpen.length },
+    { key: 'Done', label: 'Done', count: doneFollowUps.length },
+  ] as const;
+
+  const groups =
+    filter === 'Done'
+      ? [{ key: 'done', label: '', tone: 'plain', items: doneFollowUps as FollowUp[] }]
+      : filter === 'Today'
+        ? [{ key: 'today', label: '', tone: 'brand', items: todayOpen as FollowUp[] }]
+        : filter === 'Overdue'
+          ? [{ key: 'overdue', label: '', tone: 'red', items: overdueOpen as FollowUp[] }]
+          : [
+              { key: 'overdue', label: 'Overdue', tone: 'red', items: overdueOpen as FollowUp[] },
+              { key: 'today', label: 'Today', tone: 'brand', items: todayOpen as FollowUp[] },
+              { key: 'upcoming', label: 'Upcoming', tone: 'plain', items: upcomingOpen as FollowUp[] },
+            ].filter((g) => g.items.length > 0);
+
   return (
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Follow-ups</h1>
-        <p className="text-sm text-ink-soft">{openFollowUps.length} open · {doneFollowUps.length} completed</p>
+        <p className="text-sm text-ink-soft">
+          <span className={overdueOpen.length > 0 ? 'font-semibold text-red-600' : ''}>{overdueOpen.length} overdue</span>
+          {' · '}
+          <span className={todayOpen.length > 0 ? 'font-semibold text-brand-700' : ''}>{todayOpen.length} due today</span>
+          {' · '}
+          {upcomingOpen.length} upcoming · {doneFollowUps.length} completed
+        </p>
       </div>
 
       <div className="card p-4 sm:p-5">
         <div className="filters">
-          {(['All', 'Today', 'Overdue', 'Done'] as const).map((tab) => (
+          {tabs.map((tab) => (
             <button
-              key={tab}
-              onClick={() => setFilter(tab)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${filter === tab ? 'bg-brand-600 text-white' : 'bg-white text-ink border border-line hover:border-brand-300'}`}
+              key={tab.key}
+              onClick={() => setFilter(tab.key)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${filter === tab.key ? 'bg-brand-600 text-white' : 'bg-white text-ink border border-line hover:border-brand-300'}`}
             >
-              {tab}
+              {tab.label} ({tab.count})
             </button>
           ))}
         </div>
       </div>
 
-      <div className="card p-4 sm:p-5">
-        {shown.length === 0 ? (
-          <p className="text-sm text-ink-mute py-8 text-center">No follow-ups in this view.</p>
-        ) : (
-          <div className="space-y-2">
-            {shown.map((f: FollowUp) => {
-              const lead = leadFor(f.lead_id);
-              const overdue = !f.completed_at && f.due_at.slice(0, 10) < today();
-              return (
-                <div key={f.id} className={`flex items-center gap-3 rounded-lg border p-3 ${f.completed_at ? 'border-line bg-wash opacity-70' : 'border-line bg-white'}`}>
-                  <div className={`w-10 h-10 rounded-full flex items-center justify-center ${f.completed_at ? 'bg-emerald-50 text-emerald-700' : overdue ? 'bg-red-50 text-red-600' : 'bg-brand-50 text-brand-700'}`}>
-                    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M12 8v4l2.5 2.5M12 3a9 9 0 1 0 9 9" strokeLinecap="round" />
-                    </svg>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className={`text-sm font-semibold truncate ${f.completed_at ? 'line-through text-ink-mute' : 'text-ink'}`}>
-                      {lead ? lead.customer_name : 'Unknown lead'}
-                    </p>
-                    <p className="text-xs text-ink-mute truncate">{f.note || `${f.method} follow-up`}</p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className={`text-xs font-semibold ${overdue ? 'text-red-600' : 'text-ink'}`}>
-                      {f.completed_at ? new Date(f.completed_at).toLocaleDateString() : (f.due_at.slice(0, 10) === today() ? 'Today' : new Date(f.due_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}
-                    </p>
-                    <div className="flex gap-2 mt-1 justify-end">
-                      {f.completed_at ? (
-                        <button onClick={() => onReopen(f)} className="text-xs font-semibold text-ink-mute hover:text-brand-700">Reopen</button>
-                      ) : (
-                        <button onClick={() => onComplete(f)} className="text-xs font-semibold text-emerald-700 hover:text-emerald-800">Done</button>
-                      )}
-                      <button onClick={() => onDelete(f)} className="text-xs font-semibold text-red-600 hover:text-red-700">Delete</button>
+      {groups.length === 0 || groups.every((g) => g.items.length === 0) ? (
+        <div className="card p-4 sm:p-5">
+          <p className="text-sm text-ink-mute py-8 text-center">
+            {filter === 'Open' ? 'No open follow-ups. Set a reminder from a new lead.' : 'No follow-ups in this view.'}
+          </p>
+        </div>
+      ) : (
+        groups.map((group) => (
+          <div key={group.key} className="card p-4 sm:p-5">
+            {group.label && (
+              <p className={`text-xs font-bold uppercase tracking-wide mb-3 ${
+                group.tone === 'red' ? 'text-red-700' : group.tone === 'brand' ? 'text-brand-700' : 'text-ink-mute'
+              }`}>
+                {group.label} ({group.items.length})
+              </p>
+            )}
+            <div className="space-y-2">
+              {group.items.map((f: FollowUp) => {
+                const lead = leadFor(f.lead_id);
+                const overdue = !f.completed_at && dateKey(f.due_at) < todayKey;
+                const isToday = !f.completed_at && dateKey(f.due_at) === todayKey;
+                return (
+                  <div
+                    key={f.id}
+                    className={`flex items-center gap-3 rounded-lg border p-3 ${
+                      f.completed_at
+                        ? 'border-line bg-wash opacity-70'
+                        : overdue
+                          ? 'border-red-200 bg-red-50/60'
+                          : isToday
+                            ? 'border-brand-200 bg-brand-50/60'
+                            : 'border-line bg-white'
+                    }`}
+                  >
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                      f.completed_at ? 'bg-emerald-50 text-emerald-700' : overdue ? 'bg-red-100 text-red-600' : 'bg-brand-100 text-brand-700'
+                    }`}>
+                      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M12 8v4l2.5 2.5M12 3a9 9 0 1 0 9 9" strokeLinecap="round" />
+                      </svg>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className={`text-sm font-semibold truncate ${f.completed_at ? 'line-through text-ink-mute' : 'text-ink'}`}>
+                        {lead ? lead.customer_name : 'Unknown lead'}
+                      </p>
+                      <p className="text-xs text-ink-mute truncate">{f.note || `${f.method} follow-up`}</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className={`text-xs font-semibold ${overdue ? 'text-red-700' : isToday ? 'text-brand-700' : 'text-ink-mute'}`}>
+                        {f.completed_at ? `Done · ${new Date(f.completed_at).toLocaleDateString()}` : dueLabel(f.due_at)}
+                      </p>
+                      <div className="flex gap-2 mt-1 justify-end">
+                        {f.completed_at ? (
+                          <button onClick={() => onReopen(f)} className="text-xs font-semibold text-ink-mute hover:text-brand-700">Reopen</button>
+                        ) : (
+                          <button onClick={() => onComplete(f)} className="text-xs font-semibold text-emerald-700 hover:text-emerald-800">Done</button>
+                        )}
+                        <button onClick={() => onDelete(f)} className="text-xs font-semibold text-red-600 hover:text-red-700">Delete</button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        )}
-      </div>
+        ))
+      )}
     </div>
   );
 }

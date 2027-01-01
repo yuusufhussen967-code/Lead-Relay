@@ -92,7 +92,29 @@ export const SOURCES = [
 
 export const FOLLOW_METHODS = ['Call', 'Message', 'Email', 'Site visit', 'Other'];
 
-export const today = () => new Date().toISOString().slice(0, 10);
+export const dateKey = (value: string | Date) => {
+  const d = typeof value === 'string' ? new Date(value) : value;
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+export const today = () => dateKey(new Date());
+
+export const addDays = (days: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return dateKey(d);
+};
+
+export const dueLabel = (dueAt: string) => {
+  const k = dateKey(dueAt);
+  const t = today();
+  if (k === t) return 'Today';
+  const date = new Date(dueAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return k < t ? `Overdue · ${date}` : date;
+};
 
 export const money = (value: number | null, code = 'USD') =>
   value == null
